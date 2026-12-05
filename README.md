@@ -87,6 +87,18 @@ consistency, and embedding dimensionality. `tests/test_preprocessing.py`
 additionally builds the processed layer into temporary directories and
 verifies Parquet/DuckDB consistency and determinism.
 
+## Notebooks and Git
+
+Notebooks are committed **without execution outputs**. `.gitattributes`
+applies an `nbstripout` clean filter to `*.ipynb`, so re-running a
+notebook does not dirty `git status`. After cloning, configure the filter
+once (it is local Git config, not versioned):
+
+```bash
+git config filter.nbstripout.clean ".venv/bin/nbstripout"
+git config filter.nbstripout.smudge "cat"
+```
+
 ## Documentation
 
 - `docs/data_generation.md` — generator architecture, configuration, output structure, reproducibility.
