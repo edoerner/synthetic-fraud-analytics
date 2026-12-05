@@ -127,7 +127,7 @@ pip install -e ~/Workspace/reference-gen-fraud-graph   # gen-fraud-graph 0.1.0 @
 pip install -r requirements.txt
 
 # 2. Generate data (regenerates data/raw/generated_v1 in place with --force)
-python src/data_generation/generate_dataset.py --verify
+python src/data_generation/generate_dataset.py --force --verify
 # or the documented CLI equivalent:
 # gen-fraud-graph --scale 0.0001 --provider fake \
 #   --output data/raw/generated_v1 --workers 1 --format csv --hardness low
