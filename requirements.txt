@@ -1,0 +1,14 @@
+# Synthetic Financial Fraud Analytics — runtime dependencies.
+# gen-fraud-graph is installed separately as an editable package from the
+# reference repository (commit 8665b9e, tag v0.1.0); see README.md.
+
+numpy==2.5.5
+pandas==3.1.1
+tqdm==4.70.1
+duckdb==2.0.1
+pyarrow==26.0.1
+
+# Test / notebook environment
+pytest==9.2.0
+ipykernel==7.4.0
+jupyterlab==4.6.7
