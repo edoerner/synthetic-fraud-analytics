@@ -77,40 +77,47 @@ def validate_references(
 # Read raw data
 # --------------------------------------------------
 
-def load_data():
-    accounts_path = RAW_DIR / "accounts" / "accounts_0_0.csv"
-    normal_path = RAW_DIR / "transactions" / "transactions_0_0.csv"
-    fraud_path = RAW_DIR / "fraud" / "transactions_fraud.csv"
-    fraud_cases_path = RAW_DIR / "fraud" / "fraud_cases.csv"
+def _read_transactions_csv(path):
+    return pd.read_csv(
+        path,
+        usecols=TRANSACTION_COLUMNS,
+        dtype={
+            "tx_id": "string",
+            "src_id": "string",
+            "dst_id": "string",
+        },
+    )
+
+
+def load_data(raw_dir=RAW_DIR):
+    raw_dir = Path(raw_dir)
+    accounts_path = raw_dir / "accounts" / "accounts_0_0.csv"
+    normal_path = raw_dir / "transactions" / "transactions_0_0.csv"
+    fraud_path = raw_dir / "fraud" / "transactions_fraud.csv"
+    fraud_cases_path = raw_dir / "fraud" / "fraud_cases.csv"
+    decoy_path = raw_dir / "transactions" / "transactions_decoy.csv"
 
     accounts = pd.read_csv(
         accounts_path,
         dtype={"account_id": "string"},
     )
 
-    normal = pd.read_csv(
-        normal_path,
-        usecols=TRANSACTION_COLUMNS,
-        dtype={
-            "tx_id": "string",
-            "src_id": "string",
-            "dst_id": "string",
-        },
-    )
+    normal = _read_transactions_csv(normal_path)
 
-    fraud = pd.read_csv(
-        fraud_path,
-        usecols=TRANSACTION_COLUMNS,
-        dtype={
-            "tx_id": "string",
-            "src_id": "string",
-            "dst_id": "string",
-        },
-    )
+    fraud = _read_transactions_csv(fraud_path)
 
     fraud_cases = pd.read_csv(fraud_cases_path)
 
-    return accounts, normal, fraud, fraud_cases
+    # Decoy legitimate high-value cycles exist only at hardness >= medium.
+    # They are legitimate traffic (is_fraud=False) but keep their own
+    # provenance so analyses can separate them from regular normals.
+    decoy = (
+        _read_transactions_csv(decoy_path)
+        if decoy_path.exists()
+        else None
+    )
+
+    return accounts, normal, fraud, fraud_cases, decoy
 
 
 # --------------------------------------------------
@@ -122,6 +129,7 @@ def build_processed_data(
     normal,
     fraud,
     fraud_cases,
+    decoy=None,
 ):
     require(
         len(accounts) == EXPECTED_ACCOUNTS,
@@ -133,6 +141,10 @@ def build_processed_data(
         f"Expected {EXPECTED_NORMAL_TX} normal transactions, got {len(normal)}",
     )
 
+    transaction_frames = [("normal", normal), ("fraud", fraud)]
+    if decoy is not None:
+        transaction_frames.append(("decoy", decoy))
+
     expected_fraud_tx = int(fraud_cases["depth"].sum())
     require(
         len(fraud) == expected_fraud_tx,
@@ -140,15 +152,11 @@ def build_processed_data(
         f"depths), got {len(fraud)}",
     )
 
-    require(
-        set(normal.columns) == set(TRANSACTION_COLUMNS),
-        "Unexpected normal transaction schema",
-    )
-
-    require(
-        set(fraud.columns) == set(TRANSACTION_COLUMNS),
-        "Unexpected fraud transaction schema",
-    )
+    for name, df in transaction_frames:
+        require(
+            set(df.columns) == set(TRANSACTION_COLUMNS),
+            f"Unexpected {name} transaction schema",
+        )
 
     # Validate required fields
     required_account_columns = ["account_id"]
@@ -161,7 +169,7 @@ def build_processed_data(
         "Accounts contain null account IDs",
     )
 
-    for name, df in [("normal", normal), ("fraud", fraud)]:
+    for name, df in transaction_frames:
         require(
             not df[required_transaction_columns].isna().any().any(),
             f"{name} transactions contain null required fields",
@@ -169,24 +177,29 @@ def build_processed_data(
 
     # Validate uniqueness
     validate_unique(accounts, "account_id", "Accounts")
-    validate_unique(normal, "tx_id", "Normal transactions")
-    validate_unique(fraud, "tx_id", "Fraud transactions")
+    for name, df in transaction_frames:
+        validate_unique(df, "tx_id", f"{name.capitalize()} transactions")
 
     # Validate no overlap between transaction sources
-    overlap = set(normal["tx_id"]) & set(fraud["tx_id"])
-    require(
-        len(overlap) == 0,
-        f"Found {len(overlap)} overlapping transaction IDs",
-    )
+    all_tx_ids = [set(df["tx_id"]) for _, df in transaction_frames]
+    for i in range(len(all_tx_ids)):
+        for j in range(i + 1, len(all_tx_ids)):
+            overlap = all_tx_ids[i] & all_tx_ids[j]
+            require(
+                len(overlap) == 0,
+                f"Found {len(overlap)} overlapping transaction IDs "
+                f"between {transaction_frames[i][0]} and "
+                f"{transaction_frames[j][0]}",
+            )
 
     # Validate account references
     account_ids = set(accounts["account_id"])
 
-    validate_references(normal, account_ids, "Normal transactions")
-    validate_references(fraud, account_ids, "Fraud transactions")
+    for name, df in transaction_frames:
+        validate_references(df, account_ids, f"{name.capitalize()} transactions")
 
     # Normalize types
-    for df in [normal, fraud]:
+    for _, df in transaction_frames:
         df["amount"] = pd.to_numeric(
             df["amount"],
             errors="raise",
@@ -198,18 +211,16 @@ def build_processed_data(
         )
 
     # Add labels and provenance
-    normal = normal.copy()
-    fraud = fraud.copy()
-
-    normal["is_fraud"] = False
-    normal["source_type"] = "normal"
-
-    fraud["is_fraud"] = True
-    fraud["source_type"] = "fraud"
+    labeled_frames = []
+    for name, df in transaction_frames:
+        df = df.copy()
+        df["is_fraud"] = name == "fraud"
+        df["source_type"] = name
+        labeled_frames.append(df)
 
     # Consolidate
     transactions = pd.concat(
-        [normal, fraud],
+        labeled_frames,
         ignore_index=True,
     )
 
@@ -223,8 +234,13 @@ def build_processed_data(
         "Consolidated transactions",
     )
 
+    expected_total = (
+        EXPECTED_NORMAL_TX
+        + expected_fraud_tx
+        + (len(decoy) if decoy is not None else 0)
+    )
     require(
-        len(transactions) == EXPECTED_NORMAL_TX + expected_fraud_tx,
+        len(transactions) == expected_total,
         "Unexpected consolidated transaction count",
     )
 
@@ -246,6 +262,7 @@ def persist_data(
     fraud_cases,
     output_dir=PROCESSED_DIR,
 ):
+    output_dir = Path(output_dir)
     output_dir.mkdir(parents=True, exist_ok=True)
 
     parquet_files = {
@@ -451,10 +468,10 @@ def validate_processed_outputs(output_dir=PROCESSED_DIR):
 # Main
 # --------------------------------------------------
 
-def main(output_dir=PROCESSED_DIR):
+def main(raw_dir=RAW_DIR, output_dir=PROCESSED_DIR):
     print("Loading raw data...")
 
-    accounts, normal, fraud, fraud_cases = load_data()
+    accounts, normal, fraud, fraud_cases, decoy = load_data(raw_dir)
 
     print("Building processed datasets...")
 
@@ -463,6 +480,7 @@ def main(output_dir=PROCESSED_DIR):
         normal,
         fraud,
         fraud_cases,
+        decoy=decoy,
     )
 
     print("Persisting outputs...")
@@ -477,10 +495,28 @@ def main(output_dir=PROCESSED_DIR):
     print("\nPROCESSING COMPLETED")
     print(f"Accounts: {len(accounts)}")
     print(f"Transactions: {len(transactions)}")
-    print(f"  Normal: {(~transactions['is_fraud']).sum()}")
+    print(transactions["source_type"].value_counts().to_string())
     print(f"  Fraud: {transactions['is_fraud'].sum()}")
     print(f"Fraud cases: {len(fraud_cases)}")
+    if decoy is not None:
+        print(f"Decoy transactions: {len(decoy)}")
 
 
 if __name__ == "__main__":
-    main()
+    import argparse
+
+    parser = argparse.ArgumentParser(
+        description="Build the processed Parquet/DuckDB layer from raw CSVs."
+    )
+    parser.add_argument(
+        "--raw-dir",
+        default=str(RAW_DIR),
+        help="Raw dataset directory (default: %(default)s).",
+    )
+    parser.add_argument(
+        "--output-dir",
+        default=str(PROCESSED_DIR),
+        help="Processed output directory (default: %(default)s).",
+    )
+    args = parser.parse_args()
+    main(raw_dir=args.raw_dir, output_dir=args.output_dir)

@@ -222,6 +222,33 @@ results in `data/processed/`.
 **Caution:** execution replaces the existing Parquet files and DuckDB
 tables. For independent tests, use an alternative output directory.
 
+### 9.1 generated_v2 (hardness=medium)
+
+`data/processed/` currently holds the layer built from
+`data/raw/generated_v2` (`--hardness medium`). The CLI accepts
+`--raw-dir` and `--output-dir`:
+
+```bash
+python src/preprocessing/build_processed.py \
+    --raw-dir data/raw/generated_v2 \
+    --output-dir data/processed
+```
+
+Differences vs `generated_v1`:
+
+- Fraud amounts are jittered around the 9,999 sentinel (±25%), so the
+  sentinel no longer appears literally.
+- `transactions/transactions_decoy.csv` may exist: legitimate
+  high-value cycles injected as hard negatives. `build_processed.py`
+  includes it when present, labeling those rows `is_fraud = False` and
+  `source_type = "decoy"` so they remain distinguishable from regular
+  normal traffic.
+- The consolidated `transactions` row count is therefore
+  `9,000 + sum(fraud_cases.depth) + n_decoys` (9,082 in the current
+  v2 build: 58 fraud + 24 decoy).
+- All validations (uniqueness, referential integrity, Parquet↔DuckDB
+  consistency, `is_fraud == (source_type == "fraud")`) apply unchanged.
+
 ## 10. Technical decisions
 
 - A separation between raw and processed data is maintained.

@@ -13,7 +13,7 @@ real-world fraud rates or production performance.
 ```text
 synthetic-fraud-analytics/
 ├── data/
-│   ├── raw/           # generated_v1/ — generator output (git-ignored)
+│   ├── raw/           # generated_v1/ (hardness=low), generated_v2/ (medium)
 │   ├── processed/     # Parquet + DuckDB layer (git-ignored)
 │   └── features/      # derived features (reserved)
 ├── notebooks/         # numbered by analytics stage (00_setup … 08_graph_ml)
@@ -64,6 +64,14 @@ synthetic-fraud-analytics/
    ```bash
    python src/preprocessing/build_processed.py
    # or interactively: notebooks/00_setup/02_data_processing.ipynb
+   ```
+
+   `data/processed/` currently contains the layer built from
+   `data/raw/generated_v2` (`--hardness medium`, with decoy cycles):
+
+   ```bash
+   python src/preprocessing/build_processed.py \
+       --raw-dir data/raw/generated_v2 --output-dir data/processed
    ```
 
    Produces `data/processed/{accounts,transactions,fraud_cases}.parquet`
