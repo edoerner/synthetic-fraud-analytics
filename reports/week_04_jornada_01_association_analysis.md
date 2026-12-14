@@ -5,6 +5,14 @@
 **Dataset:** `generated_v2` (`hardness=medium`), capa `data/processed/`
 **Commit base:** `3cfbda9` (rama `main`, working tree limpio al inicio)
 
+> **Dataset note.** This report documents the Jornada 1 run on
+> `generated_v2`. The **canonical** dataset is now `generated_v3` —
+> the E5 combination (`hardness=medium`, `num_fraud_rings=30`,
+> `fraud_ring_depth_range=(3,12)`): 9,310 transactions
+> (9,000 normal / 189 fraud / 121 decoy), 30 fraud cases. The
+> notebook was re-executed on v3; see its §8 synthesis for the
+> updated figures. See `reports/generated_v3_e5_combo_generation.json`.
+
 ---
 
 ## 1. Objetivo y unidades de análisis

@@ -13,7 +13,7 @@ real-world fraud rates or production performance.
 ```text
 synthetic-fraud-analytics/
 ├── data/
-│   ├── raw/           # generated_v1/ (hardness=low), generated_v2/ (medium)
+│   ├── raw/           # generated_v3/ (canonical, E5 combo), generated_v1/, generated_v2/ (historical)
 │   ├── processed/     # Parquet + DuckDB layer (git-ignored)
 │   └── features/      # derived features (reserved)
 ├── notebooks/         # numbered by analytics stage (00_setup … 08_graph_ml)
@@ -46,17 +46,18 @@ synthetic-fraud-analytics/
 ## Data pipeline
 
 1. **Generation** (Jornada 1) — see `docs/01_data_generation.md`.
-   Equivalent wrapper script and interactive notebook:
+   The canonical dataset is `data/raw/generated_v3` (E5 combo:
+   `hardness=medium`, `num_fraud_rings=30`, `fraud_ring_depth_range=(3,12)`;
+   provenance in `reports/generated_v3_e5_combo_generation.json`).
+   Equivalent wrapper script (defaults reproduce the historical
+   `generated_v1` baseline; override flags for v3):
 
    ```bash
-   # CLI equivalent (documented original command)
-   gen-fraud-graph \
-     --scale 0.0001 --provider fake \
-     --output data/raw/generated_v1 \
-     --workers 1 --format csv --hardness low
-
-   # Versioned wrapper (same defaults, extra safety checks)
-   python src/data_generation/generate_dataset.py --verify
+   # Canonical generated_v3 configuration
+   python src/data_generation/generate_dataset.py \
+     --scale 0.0001 --hardness medium \
+     --fraud-rings 30 --depth-min 3 --depth-max 12 \
+     --output data/raw/generated_v3 --force --verify
    ```
 
 2. **Processing** (Jornada 2) — `docs/02_data_engineering.md`:
@@ -67,18 +68,19 @@ synthetic-fraud-analytics/
    ```
 
    `data/processed/` currently contains the layer built from
-   `data/raw/generated_v2` (`--hardness medium`, with decoy cycles):
+   `data/raw/generated_v3` (E5 combo, with decoy cycles):
 
    ```bash
    python src/preprocessing/build_processed.py \
-       --raw-dir data/raw/generated_v2 --output-dir data/processed
+       --raw-dir data/raw/generated_v3 --output-dir data/processed
    ```
 
    Produces `data/processed/{accounts,transactions,fraud_cases}.parquet`
    and `data/processed/fraud_analytics.duckdb`.
 
 3. **Generation / Processing / Inspection** —
-   `notebooks/00_setup/01_data_generation.ipynb` (regenerate raw data),
+   `notebooks/00_setup/01_data_generation.ipynb` (provenance and baseline
+   verification of `generated_v3`),
    `notebooks/00_setup/02_data_processing.ipynb` (rebuild processed layer),
    `notebooks/00_setup/03_data_inspection.ipynb` (schema, quality checks,
    distributions, fraud-pattern evidence).
@@ -89,9 +91,10 @@ synthetic-fraud-analytics/
 pytest -q
 ```
 
-The suite validates the `generated_v1` baseline: counts, schemas,
-identifier uniqueness, referential integrity, amount sanity, fraud-case
-consistency, and embedding dimensionality. `tests/test_preprocessing.py`
+The suite validates the `generated_v3` baseline (`EXPECTED_COUNTS_V3`):
+counts, schemas, identifier uniqueness across normal/fraud/decoy sources,
+referential integrity, `fraud_transactions == sum(depth)`, amount sanity,
+and embedding dimensionality. `tests/test_preprocessing.py`
 additionally builds the processed layer into temporary directories and
 verifies Parquet/DuckDB consistency and determinism.
 

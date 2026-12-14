@@ -65,7 +65,7 @@ def test_transaction_labels(processed_outputs):
     transactions = pd.read_parquet(output_dir / "transactions.parquet")
 
     assert transactions["tx_id"].is_unique
-    assert set(transactions["source_type"]) == {"normal", "fraud"}
+    assert set(transactions["source_type"]) == {"normal", "fraud", "decoy"}
     assert bool(
         (transactions["is_fraud"] == (transactions["source_type"] == "fraud")).all()
     )
@@ -74,7 +74,7 @@ def test_transaction_labels(processed_outputs):
             PROJECT_ROOT
             / "data"
             / "raw"
-            / "generated_v1"
+            / "generated_v3"
             / "fraud"
             / "transactions_fraud.csv",
             usecols=["tx_id"],

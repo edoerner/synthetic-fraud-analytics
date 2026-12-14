@@ -11,13 +11,13 @@ import pandas as pd
 
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
 
-RAW_DIR = PROJECT_ROOT / "data" / "raw" / "generated_v1"
+RAW_DIR = PROJECT_ROOT / "data" / "raw" / "generated_v3"
 PROCESSED_DIR = PROJECT_ROOT / "data" / "processed"
 
 EXPECTED_ACCOUNTS = 1_000
 EXPECTED_NORMAL_TX = 9_000
 # Fraud transaction count is not fixed: it equals the sum of the random
-# ring depths declared in fraud_cases.csv (rings x depth in [4, 7]).
+# ring depths declared in fraud_cases.csv (generated_v3 uses depth in [3, 12]).
  
 TRANSACTION_COLUMNS = [
     "tx_id",

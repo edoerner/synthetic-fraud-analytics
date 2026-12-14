@@ -17,9 +17,9 @@ A three-layer architecture is used:
 ```text
 data/
 ├── raw/
-│   └── generated_v1/
+│   └── generated_v3/          # canonical (E5 combo); v1/v2 kept as historical
 │       ├── accounts/
-│       ├── transactions/
+│       ├── transactions/      # incl. transactions_decoy.csv
 │       └── fraud/
 ├── processed/
 │   ├── accounts.parquet
@@ -36,19 +36,21 @@ data/
 
 ## 3. Data sources
 
-Four CSV files were used:
+The canonical dataset is `generated_v3` (E5 combo). Its CSV files:
 
 | File | Records |
 |---|---:|
 | `accounts/accounts_0_0.csv` | 1,000 |
 | `transactions/transactions_0_0.csv` | 9,000 |
-| `fraud/transactions_fraud.csv` | `sum(depth)`; 58 en la corrida original, 61 en la inspección actual |
-| `fraud/fraud_cases.csv` | 10 |
+| `transactions/transactions_decoy.csv` | legitimate decoy cycles (121 in the current build) |
+| `fraud/transactions_fraud.csv` | `sum(depth)`; 189 en la corrida actual |
+| `fraud/fraud_cases.csv` | 30 |
 
 The fraud transaction count is not fixed: each fraud case of depth `d`
 contributes `d` transaction rows, so the expected total is
-`sum(fraud_cases.depth)`. The original run produced 58 fraudulent
-transactions; a later inspection of `generated_v1` observed 61.
+`sum(fraud_cases.depth)`. With `fraud_ring_depth_range=(3,12)` and 30
+rings, the current `generated_v3` build produced 189 fraudulent
+transactions; earlier versions produced different counts (58–61).
 
 The normal and fraudulent transaction files share the same basic
 structure:
@@ -81,8 +83,8 @@ Result: 1,000 records and 1,000 unique identifiers.
 
 ### 4.2 Transactions
 
-Normal and fraudulent transactions were consolidated into a single
-entity.
+Normal, decoy and fraudulent transactions were consolidated into a
+single entity.
 
 Schema:
 
@@ -101,16 +103,17 @@ Labeling rules:
 
 - Normal transactions: `is_fraud = False`, `source_type = normal`.
 - Fraudulent transactions: `is_fraud = True`, `source_type = fraud`.
+- Decoy transactions (legitimate high-value cycles, `hardness >= medium`):
+  `is_fraud = False`, `source_type = decoy`.
 
-Result: 9,000 normal transactions plus `sum(depth)` fraudulent
-transactions. The original run produced 9,058 consolidated records
-(9,000 + 58); the current `generated_v1` inspection produced 9,061
-(9,000 + 61).
+Result: 9,000 normal + `sum(depth)` fraudulent + decoy transactions.
+The current `generated_v3` build produced 9,310 consolidated records
+(9,000 normal + 189 fraud + 121 decoy).
 
 ### 4.3 Fraud Cases
 
-Kept as an independent entity, with 10 records corresponding to the
-generated fraud patterns.
+Kept as an independent entity, with 30 records corresponding to the
+generated fraud patterns (`generated_v3`).
 
 It is not incorporated directly into the transactions table because it
 represents cases or patterns, not individual transactional events.
@@ -123,12 +126,12 @@ Processing was implemented in:
 
 The flow comprises:
 
-1. Reading the four CSV files with pandas.
+1. Reading the raw CSV files with pandas (including the optional
+   `transactions_decoy.csv`).
 2. Volume and schema validation.
 3. Required-field validation.
 4. Duplicate identifier check.
-5. Overlap check between normal and fraudulent transaction
-   identifiers.
+5. Overlap check between transaction sources (normal/fraud/decoy).
 6. Validation of references between accounts and transactions.
 7. Data type normalization.
 8. Addition of fraud labels and provenance.
@@ -149,10 +152,10 @@ The implemented and executed checks confirmed:
 |---|---:|
 | Accounts | 1,000 |
 | Unique account identifiers | 1,000 |
-| Transactions | 9,000 + `sum(depth)` |
-| Unique transaction identifiers | 9,000 + `sum(depth)` |
-| Fraud cases | 10 |
-| Unique pattern identifiers | 10 |
+| Transactions | 9,000 + `sum(depth)` + decoys |
+| Unique transaction identifiers | 9,000 + `sum(depth)` + decoys |
+| Fraud cases | 30 |
+| Unique pattern identifiers | 30 |
 | Null critical fields | 0 |
 | Non-positive amounts | 0 |
 | Invalid account references | 0 |
@@ -163,8 +166,8 @@ The implemented and executed checks confirmed:
 
 Null checks were run on the critical fields of each entity. The
 `fraud_cases` integrity checks parse `involved_accounts` and are part of
-`tests/test_data_quality.py`; the current `generated_v1` inspection
-produced 9,061 consolidated transactions (9,000 normal + 61 fraud).
+`tests/test_data_quality.py`, which validates the canonical
+`generated_v3` dataset (see `EXPECTED_COUNTS_V3`).
 
 ## 7. Persistence
 
@@ -185,11 +188,11 @@ performs this comparison row by row after sorting by primary key.
 | Entity | DuckDB | Parquet |
 |---|---:|---:|
 | `accounts` | 1,000 | 1,000 |
-| `transactions` | 9,000 + `sum(depth)` | 9,000 + `sum(depth)` |
-| `fraud_cases` | 10 | 10 |
+| `transactions` | 9,000 + `sum(depth)` + decoys | 9,000 + `sum(depth)` + decoys |
+| `fraud_cases` | 30 | 30 |
 
-In the current `generated_v1` inspection, the transaction count is 9,061
-(9,000 normal + 61 fraud).
+In the current `generated_v3` build, the transaction count is 9,310
+(9,000 normal + 189 fraud + 121 decoy).
 
 ## 8. Reproducibility
 
@@ -216,36 +219,42 @@ From the repository root, with the virtual environment activated:
 python src/preprocessing/build_processed.py
 ```
 
-The script uses the files in `data/raw/generated_v1/` and generates the
-results in `data/processed/`.
+The script uses the files in `data/raw/generated_v3/` (the canonical
+dataset; override with `--raw-dir` for `generated_v1`/`generated_v2`
+historical references) and generates the results in `data/processed/`.
 
 **Caution:** execution replaces the existing Parquet files and DuckDB
 tables. For independent tests, use an alternative output directory.
 
-### 9.1 generated_v2 (hardness=medium)
+### 9.1 generated_v3 (E5 combo, hardness=medium)
 
 `data/processed/` currently holds the layer built from
-`data/raw/generated_v2` (`--hardness medium`). The CLI accepts
-`--raw-dir` and `--output-dir`:
+`data/raw/generated_v3` — the E5 combination of the two best experiment
+settings: `hardness=medium`, `num_fraud_rings=30`,
+`fraud_ring_depth_range=(3,12)` (depth range also applies to decoy
+cycles). The CLI accepts `--raw-dir` and `--output-dir`:
 
 ```bash
 python src/preprocessing/build_processed.py \
-    --raw-dir data/raw/generated_v2 \
+    --raw-dir data/raw/generated_v3 \
     --output-dir data/processed
 ```
 
-Differences vs `generated_v1`:
+Differences vs `generated_v1` (historical, `hardness=low`):
 
 - Fraud amounts are jittered around the 9,999 sentinel (±25%), so the
   sentinel no longer appears literally.
-- `transactions/transactions_decoy.csv` may exist: legitimate
+- `transactions/transactions_decoy.csv` exists: legitimate
   high-value cycles injected as hard negatives. `build_processed.py`
-  includes it when present, labeling those rows `is_fraud = False` and
+  includes it, labeling those rows `is_fraud = False` and
   `source_type = "decoy"` so they remain distinguishable from regular
   normal traffic.
+- Fraud rings may overlap (`ring_overlap=0.25`) and ring depth varies
+  per case (3–12), so `fraud_cases` has 30 rows with heterogeneous
+  `depth`.
 - The consolidated `transactions` row count is therefore
-  `9,000 + sum(fraud_cases.depth) + n_decoys` (9,082 in the current
-  v2 build: 58 fraud + 24 decoy).
+  `9,000 + sum(fraud_cases.depth) + n_decoys` (9,310 in the current
+  v3 build: 189 fraud + 121 decoy).
 - All validations (uniqueness, referential integrity, Parquet↔DuckDB
   consistency, `is_fraud == (source_type == "fraud")`) apply unchanged.
 
@@ -275,7 +284,8 @@ Differences vs `generated_v1`:
 - The `features` layer is not yet developed.
 - Raw quality checks live in `tests/test_data_quality.py`; processed-layer
   checks live in `tests/test_preprocessing.py`. Both are tied to the
-  `generated_v1` baseline and may need review after regeneration.
+  `generated_v3` baseline (`EXPECTED_COUNTS_V3`) and may need review
+  after regeneration.
 - Parquet and DuckDB writing is not implemented as a joint atomic
   operation.
 - Reproducibility across different dependency versions has not been

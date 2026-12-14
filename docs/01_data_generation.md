@@ -1,5 +1,16 @@
 # Initial synthetic dataset generation
 
+> **Dataset versions.** This document records the original `generated_v1`
+> run (`hardness=low`). The **canonical** dataset for the project is now
+> `generated_v3` — the E5 combination (`hardness=medium`,
+> `num_fraud_rings=30`, `fraud_ring_depth_range=(3,12)`), documented in
+> `reports/generated_v3_e5_combo_generation.json` and
+> `reports/generated_v3_experiment_plan.md`. `generated_v2` is also kept
+> as a historical reference. Sections below describe the v1 baseline;
+> where counts differ for v3, the canonical values are
+> 1,000 accounts / 9,000 normal / 30 fraud cases / 189 fraud tx /
+> 121 decoy tx (9,310 consolidated transactions).
+
 ## 1. Purpose
 
 This document records the generation and validation of the first
@@ -340,9 +351,32 @@ trivial.
 
 -   **Status:** initial generation completed and structural validations
     reported as passed.
--   **Identifier of this run:** `generated_v1`.
+-   **Identifier of this run:** `generated_v1` (historical; canonical is
+    `generated_v3`).
 -   **Command:** recorded in section 4.
 -   **Data:** stored locally in `data/raw/generated_v1/`.
+
+### 9.1 Canonical dataset: `generated_v3` (E5 combo)
+
+`generated_v3` was produced in a single run combining the two best
+experiment settings: E3 (`num_fraud_rings=30`) and E4
+(`fraud_ring_depth_range=(3,12)`), at `hardness=medium` and
+`scale=0.0001`. Because the wrapper did not expose the depth range at
+generation time, it was produced via the Python API; the wrapper now
+supports `--depth-min`/`--depth-max`. Reproduction command:
+
+``` bash
+python src/data_generation/generate_dataset.py \
+  --scale 0.0001 --hardness medium \
+  --fraud-rings 30 --depth-min 3 --depth-max 12 \
+  --output data/raw/generated_v3 --force --verify
+```
+
+Observed counts: 1,000 accounts, 9,000 normal transactions, 30 fraud
+cases (depth 3–12, `sum(depth)` = 189 fraud transactions), 121 decoy
+transactions. The full record — including seed handling and
+verification — is in
+`reports/generated_v3_e5_combo_generation.json`.
 
 The generated datasets must remain outside version control through the
 repository's `.gitignore` rules. The code, configuration, and

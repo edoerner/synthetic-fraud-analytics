@@ -3,6 +3,15 @@
 **Project:** 2026 Data Science Starter Kit — Fraud Analytics
 **Synthetic Financial Fraud Analytics**
 
+> **Dataset note.** This report documents the analysis run on
+> `generated_v2` (`hardness=medium`, 10 rings). The **canonical**
+> dataset is now `generated_v3` — the E5 combination
+> (`hardness=medium`, `num_fraud_rings=30`,
+> `fraud_ring_depth_range=(3,12)`): 1,000 accounts / 9,000 normal /
+> 189 fraud tx / 121 decoy tx / 30 fraud cases. See
+> `reports/generated_v3_e5_combo_generation.json` and
+> `notebooks/00_setup/03_data_inspection.ipynb` for current validation.
+
 ---
 
 ## 1. Objectives and scope

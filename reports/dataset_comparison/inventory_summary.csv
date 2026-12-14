@@ -1,0 +1,7 @@
+dataset,role,experiment,expected_scale,expected_hardness,expected_fraud_rings,expected_depth_range,accounts,normal_transactions,fraud_transactions,decoy_transactions,fraud_cases,total_transactions,fraud_prevalence_pct,decoy_prevalence_pct,size_mb,has_decoy_file
+generated_v1,reference,—,0.0001,low,10,"(4, 7)",1000,9000,54,0,10,9054,0.5964214711729622,0.0,128.4,False
+generated_v2,reference,—,0.0001,medium,10,"(4, 7)",1000,9000,58,24,10,9082,0.6386258533362695,0.26425897379431845,128.8,True
+generated_v3_e1,candidate,E1,0.0001,high,10,"(4, 7)",1000,9000,58,46,10,9104,0.6370826010544816,0.5052724077328646,129.1,True
+generated_v3_e2,candidate,E2,0.001,medium,10,"(4, 7)",10000,90000,56,25,10,90081,0.062166272576903006,0.027752800257545986,1278.1,True
+generated_v3_e3,candidate,E3,0.0001,medium,30,"(4, 7)",1000,9000,163,81,30,9244,1.7633059281696235,0.8762440501947208,131.1,True
+generated_v3_e4,candidate,E4,0.0001,medium,10,"(3, 12)",1000,9000,84,27,10,9111,0.9219624629568653,0.2963450773789924,129.2,True

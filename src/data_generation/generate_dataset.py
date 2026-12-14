@@ -1,8 +1,12 @@
 """
 Versioned wrapper around the SantanderAI ``gen-fraud-graph`` generator.
 
-Reproduces the ``generated_v1`` baseline documented in
-``docs/01_data_generation.md``. The wrapper delegates to
+The defaults reproduce the ``generated_v1`` baseline documented in
+``docs/01_data_generation.md``; the canonical ``generated_v3`` dataset
+(E5 combo: ``hardness=medium``, ``num_fraud_rings=30``,
+``fraud_ring_depth_range=(3, 12)``) is produced by overriding
+``--hardness``, ``--fraud-rings``, ``--depth-min`` and ``--depth-max``.
+The wrapper delegates to
 ``gen_fraud_graph.Config`` / ``FraudGraphGenerator`` — the same code path
 used by the official ``gen-fraud-graph`` CLI — and adds an output-directory
 safety check plus an optional fraud-pattern verification step.
@@ -103,6 +107,20 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         help="Difficulty preset. Default: %(default)s",
     )
     parser.add_argument(
+        "--depth-min",
+        type=int,
+        default=None,
+        help="Minimum fraud/decoy ring depth (fraud_ring_depth_range). "
+        "Default: generator preset (4).",
+    )
+    parser.add_argument(
+        "--depth-max",
+        type=int,
+        default=None,
+        help="Maximum fraud/decoy ring depth (fraud_ring_depth_range). "
+        "Default: generator preset (7).",
+    )
+    parser.add_argument(
         "--force",
         action="store_true",
         help="Overwrite an existing non-empty output directory.",
@@ -126,9 +144,18 @@ def check_output_dir(output_dir: Path, force: bool) -> None:
 
 
 def build_config(args: argparse.Namespace) -> Config:
+    depth_range = None
+    if args.depth_min is not None or args.depth_max is not None:
+        if args.depth_min is None or args.depth_max is None:
+            raise SystemExit("--depth-min and --depth-max must be used together.")
+        if not 1 <= args.depth_min <= args.depth_max:
+            raise SystemExit("Require 1 <= --depth-min <= --depth-max.")
+        depth_range = (args.depth_min, args.depth_max)
+
     return Config(
         scale_factor=args.scale,
         num_fraud_rings=args.fraud_rings,
+        fraud_ring_depth_range=depth_range or (4, 7),
         embedding_provider=args.provider,
         workers=args.workers,
         batches_per_worker=args.batches,

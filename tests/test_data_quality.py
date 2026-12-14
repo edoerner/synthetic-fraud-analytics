@@ -4,7 +4,8 @@ Reusable data-quality checks for the synthetic-fraud-analytics project.
 Run from the repository root:
     pytest -q
 
-The expected row counts below describe the inspected generated_v1 dataset.
+The expected row counts below describe the canonical generated_v3 dataset
+(E5 combo: hardness=medium, num_fraud_rings=30, depth range (3, 12)).
 They are version-specific baselines, not universal properties of the generator.
 """
 
@@ -14,14 +15,17 @@ from typing import Dict, Optional
 import pandas as pd
 
 
-# Deterministic counts for the generated_v1 baseline. The fraud
+# Deterministic counts for the generated_v3 baseline. The fraud
 # transaction count is intentionally absent: it equals the sum of the
 # random ring depths in fraud_cases.csv and varies between runs.
-EXPECTED_COUNTS_V1 = {
+EXPECTED_COUNTS_V3 = {
     "accounts": 1_000,
     "normal_transactions": 9_000,
-    "fraud_cases": 10,
+    "fraud_cases": 30,
 }
+
+# Kept for backwards compatibility with notebooks written against v1/v2.
+EXPECTED_COUNTS_V1 = EXPECTED_COUNTS_V3
 
 ACCOUNT_COLUMNS = [
     "account_id",
@@ -52,9 +56,9 @@ EXPECTED_EMBEDDING_DIMENSIONS = 768
 
 
 def resolve_raw_dir(project_root: Optional[Path] = None) -> Path:
-    """Resolve the generated_v1 raw-data directory."""
+    """Resolve the canonical generated_v3 raw-data directory."""
     root = Path(project_root) if project_root else Path.cwd()
-    return root / "data" / "raw" / "generated_v1"
+    return root / "data" / "raw" / "generated_v3"
 
 
 def load_raw_data(raw_dir: Optional[Path] = None) -> Dict[str, pd.DataFrame]:
@@ -72,9 +76,14 @@ def load_raw_data(raw_dir: Optional[Path] = None) -> Dict[str, pd.DataFrame]:
         "normal_transactions": raw_dir / "transactions" / "transactions_0_0.csv",
         "fraud_transactions": raw_dir / "fraud" / "transactions_fraud.csv",
         "fraud_cases": raw_dir / "fraud" / "fraud_cases.csv",
+        "decoy_transactions": raw_dir / "transactions" / "transactions_decoy.csv",
     }
 
-    missing = [str(path) for path in paths.values() if not path.exists()]
+    missing = [
+        str(path)
+        for name, path in paths.items()
+        if not path.exists() and name != "decoy_transactions"
+    ]
     if missing:
         raise FileNotFoundError(
             "Missing expected raw-data file(s):\n" + "\n".join(missing)
@@ -90,6 +99,10 @@ def load_raw_data(raw_dir: Optional[Path] = None) -> Dict[str, pd.DataFrame]:
         ),
         "fraud_cases": pd.read_csv(paths["fraud_cases"]),
     }
+    if paths["decoy_transactions"].exists():
+        data["decoy_transactions"] = pd.read_csv(
+            paths["decoy_transactions"], usecols=TRANSACTION_COLUMNS
+        )
     return data
 
 
@@ -122,6 +135,8 @@ def collect_data_quality_checks(
         "fraud_transactions": TRANSACTION_COLUMNS,
         "fraud_cases": FRAUD_CASE_COLUMNS,
     }
+    if "decoy_transactions" in data:
+        required_columns["decoy_transactions"] = TRANSACTION_COLUMNS
 
     for name, columns in required_columns.items():
         df = data[name]
@@ -154,6 +169,12 @@ def collect_data_quality_checks(
         "details": "Fraud transaction rows vs sum(fraud_cases.depth)",
     })
 
+    transaction_dfs = {
+        name: data[name]
+        for name in ("normal_transactions", "fraud_transactions", "decoy_transactions")
+        if name in data
+    }
+
     checks.extend([
         {
             "check": "accounts_account_id_unique",
@@ -162,43 +183,40 @@ def collect_data_quality_checks(
             "expected": 0,
             "details": "Duplicate account_id values",
         },
-        {
-            "check": "normal_transaction_tx_id_unique",
-            "passed": normal["tx_id"].is_unique,
-            "actual": int(normal["tx_id"].duplicated().sum()),
-            "expected": 0,
-            "details": "Duplicate tx_id values in normal transactions",
-        },
-        {
-            "check": "fraud_transaction_tx_id_unique",
-            "passed": fraud["tx_id"].is_unique,
-            "actual": int(fraud["tx_id"].duplicated().sum()),
-            "expected": 0,
-            "details": "Duplicate tx_id values in fraud transactions",
-        },
-        {
-            "check": "normal_fraud_tx_id_disjoint",
-            "passed": set(normal["tx_id"]).isdisjoint(set(fraud["tx_id"])),
-            "actual": len(set(normal["tx_id"]).intersection(set(fraud["tx_id"]))),
-            "expected": 0,
-            "details": "Overlapping transaction IDs across source files",
-        },
-        {
-            "check": "fraud_case_pattern_id_unique",
-            "passed": cases["pattern_id"].is_unique,
-            "actual": int(cases["pattern_id"].duplicated().sum()),
-            "expected": 0,
-            "details": "Duplicate pattern_id values",
-        },
     ])
+    for name, df in transaction_dfs.items():
+        checks.append({
+            "check": f"{name}_tx_id_unique",
+            "passed": df["tx_id"].is_unique,
+            "actual": int(df["tx_id"].duplicated().sum()),
+            "expected": 0,
+            "details": f"Duplicate tx_id values in {name}",
+        })
+
+    tx_id_sets = [set(df["tx_id"]) for df in transaction_dfs.values()]
+    for i in range(len(tx_id_sets)):
+        for j in range(i + 1, len(tx_id_sets)):
+            checks.append({
+                "check": f"transaction_tx_id_disjoint_{i}_{j}",
+                "passed": tx_id_sets[i].isdisjoint(tx_id_sets[j]),
+                "actual": len(tx_id_sets[i] & tx_id_sets[j]),
+                "expected": 0,
+                "details": "Overlapping transaction IDs across source files",
+            })
+
+    checks.append({
+        "check": "fraud_case_pattern_id_unique",
+        "passed": cases["pattern_id"].is_unique,
+        "actual": int(cases["pattern_id"].duplicated().sum()),
+        "expected": 0,
+        "details": "Duplicate pattern_id values",
+    })
 
     account_ids = set(accounts["account_id"].dropna())
-    transaction_account_ids = (
-        set(normal["src_id"].dropna())
-        | set(normal["dst_id"].dropna())
-        | set(fraud["src_id"].dropna())
-        | set(fraud["dst_id"].dropna())
-    )
+    transaction_account_ids = set()
+    for df in transaction_dfs.values():
+        transaction_account_ids |= set(df["src_id"].dropna())
+        transaction_account_ids |= set(df["dst_id"].dropna())
     invalid_transaction_refs = transaction_account_ids - account_ids
 
     checks.append({
@@ -262,10 +280,10 @@ def collect_data_quality_checks(
 
     critical_fields = {
         "accounts": ["account_id", "balance", "risk_score"],
-        "normal_transactions": TRANSACTION_COLUMNS,
-        "fraud_transactions": TRANSACTION_COLUMNS,
         "fraud_cases": FRAUD_CASE_COLUMNS,
     }
+    for name in transaction_dfs:
+        critical_fields[name] = TRANSACTION_COLUMNS
     for name, columns in critical_fields.items():
         null_count = int(data[name][columns].isna().sum().sum())
         checks.append({
@@ -276,7 +294,7 @@ def collect_data_quality_checks(
             "details": f"Null values across critical fields: {columns}",
         })
 
-    for name in ("normal_transactions", "fraud_transactions"):
+    for name in transaction_dfs:
         amount = pd.to_numeric(data[name]["amount"], errors="coerce")
         invalid_amounts = int((amount.isna() | (amount <= 0)).sum())
         checks.append({
@@ -319,9 +337,9 @@ def _load_project_data():
     return load_raw_data(resolve_raw_dir())
 
 
-def test_generated_v1_record_counts():
+def test_generated_v3_record_counts():
     data = _load_project_data()
-    for name, expected in EXPECTED_COUNTS_V1.items():
+    for name, expected in EXPECTED_COUNTS_V3.items():
         assert len(data[name]) == expected, (
             f"{name}: expected {expected}, found {len(data[name])}"
         )
@@ -329,35 +347,42 @@ def test_generated_v1_record_counts():
 
 def test_required_columns_and_data_quality():
     data = _load_project_data()
-    report = collect_data_quality_checks(data, expected_counts=EXPECTED_COUNTS_V1)
+    report = collect_data_quality_checks(data, expected_counts=EXPECTED_COUNTS_V3)
     failed = report.loc[~report["passed"]]
     assert failed.empty, failed.to_string(index=False)
 
 
 def test_transaction_ids_are_unique_and_disjoint():
     data = _load_project_data()
-    normal_ids = data["normal_transactions"]["tx_id"]
-    fraud_ids = data["fraud_transactions"]["tx_id"]
-    assert normal_ids.is_unique
-    assert fraud_ids.is_unique
-    assert set(normal_ids).isdisjoint(set(fraud_ids))
+    tx_frames = {
+        name: data[name]
+        for name in ("normal_transactions", "fraud_transactions", "decoy_transactions")
+        if name in data
+    }
+    for name, df in tx_frames.items():
+        assert df["tx_id"].is_unique, f"{name} has duplicate tx_id"
+    id_sets = [set(df["tx_id"]) for df in tx_frames.values()]
+    for i in range(len(id_sets)):
+        for j in range(i + 1, len(id_sets)):
+            assert id_sets[i].isdisjoint(id_sets[j])
 
 
 def test_all_transaction_accounts_exist():
     data = _load_project_data()
     account_ids = set(data["accounts"]["account_id"])
-    referenced_ids = (
-        set(data["normal_transactions"]["src_id"])
-        | set(data["normal_transactions"]["dst_id"])
-        | set(data["fraud_transactions"]["src_id"])
-        | set(data["fraud_transactions"]["dst_id"])
-    )
+    referenced_ids = set()
+    for name in ("normal_transactions", "fraud_transactions", "decoy_transactions"):
+        if name in data:
+            referenced_ids |= set(data[name]["src_id"])
+            referenced_ids |= set(data[name]["dst_id"])
     assert referenced_ids.issubset(account_ids)
 
 
 def test_transaction_amounts_are_positive():
     data = _load_project_data()
-    for name in ("normal_transactions", "fraud_transactions"):
+    for name in ("normal_transactions", "fraud_transactions", "decoy_transactions"):
+        if name not in data:
+            continue
         amounts = pd.to_numeric(data[name]["amount"], errors="coerce")
         assert amounts.notna().all(), f"{name} contains non-numeric amounts"
         assert (amounts > 0).all(), f"{name} contains non-positive amounts"
