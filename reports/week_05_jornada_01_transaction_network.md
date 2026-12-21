@@ -103,24 +103,22 @@ max 2, no self-loops, no orphans, no duplicates).
 
 ## 9. Validation results
 
-All ten checks **passed**:
+All ten checks **passed** (each required item maps to exactly one
+check; the per-edge audit in checks 4–6 iterates all 9,310 edges
+against their source rows):
 
 | # | Check | Result |
 |---|---|---|
 | 1 | Node count == unique accounts | 1,000 vs 1,000 |
 | 2 | Edge count == transaction rows | 9,310 vs 9,310 |
-| 3 | All `src_id` are graph nodes | 0 missing |
-| 4 | All `dst_id` are graph nodes | 0 missing |
-| 5 | Edge direction matches `src_id -> dst_id` | all 9,310 verified |
-| 6 | Every edge keyed by `tx_id` | 9,310 unique keys |
-| 7 | Edge attributes match source records | all verified |
-| 8 | Parallel pairs preserved | 61 vs 61 |
-| 9 | No silent deduplication | 9,310 edges = 9,310 unique `tx_id` |
-| 10 | Isolated nodes reported | 0 |
-| 11 | Reproducible rebuild | identical node/edge/key signature |
-
-(Checks 1–2 and 9–11 correspond to the ten required items; the audit in
-checks 5–7 iterates every edge against its source row.)
+| 3 | All `src_id`/`dst_id` are graph nodes | missing src: 0, dst: 0 |
+| 4 | Edge direction matches `src_id -> dst_id` | all 9,310 verified |
+| 5 | Every edge keyed by `tx_id` | 9,310 unique keys |
+| 6 | Edge attributes match source records | all verified |
+| 7 | Parallel pairs preserved | 61 vs 61 |
+| 8 | No silent deduplication | 9,310 edges = 9,310 unique `tx_id` |
+| 9 | Isolated nodes reported | 0 |
+| 10 | Reproducible rebuild | identical signature: nodes, edges, keys **and attributes** |
 
 ## 10. Main descriptive statistics
 
@@ -147,6 +145,9 @@ checks 5–7 iterates every edge against its source row.)
   comparison → `drop=False`; parallel-pair counting iterated
   `graph.edges()` which yields one entry per edge key → deduplicated
   with `set(graph.edges())`.
+- Post-QA corrections: the reproducibility signature was extended to
+  include edge attribute values, and the src/dst referential checks were
+  merged so the emitted table contains exactly the ten declared checks.
 
 ## 13. Risks and limitations
 
@@ -178,6 +179,9 @@ communities, paths, cycles, Graph ML, features or models implemented).
   comparable to `transactions.parquet` rows.
 - `graph.in_degree`/`out_degree`/`degree` are edge-counting; use
   `len(set(G[u]) | set(G.pred[u]))` for distinct counterparties.
+- The reproducibility check compares a full edge signature including
+  attribute values; `build_transaction_graph(accounts, transactions)` is
+  deterministic and safe to rebuild per session.
 - `fraud_cases.parquet` remains available for case-level analysis; the
   30 fraud patterns are `cycle` type — relevant when cycle/path
   algorithms arrive.
