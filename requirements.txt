@@ -10,6 +10,7 @@ tqdm==4.70.1
 duckdb==2.0.1
 pyarrow==26.0.1
 matplotlib==3.11.2
+networkx==3.7
 
 # Test / notebook environment
 pytest==9.2.0
