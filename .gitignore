@@ -10,6 +10,12 @@ data/raw/
 data/processed/
 data/features/
 
+# Generated figures (regenerable notebook outputs)
+figures/
+
+# Personal working reports (local use only)
+reports/
+
 # Tooling
 .pytest_cache/
 .mypy_cache/
